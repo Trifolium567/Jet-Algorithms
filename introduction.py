@@ -336,7 +336,7 @@ class MCIntegrator2D:
         x_range = upper_x - lower_x
         y_range = upper_y - lower_y
         f_values = self._generate_n_values(lower_x, upper_x, lower_y, upper_y, rng, n)
-        return np.mean(f_values) * x_range * y_range  # ty: ignore[invalid-return-type]
+        return np.mean(f_values) * x_range * y_range  # ty: ignore[invalid-explicit-return]
 
     def integrate_within_error(
             self, lower_x: float, upper_x: float,
@@ -428,7 +428,7 @@ print(specified_ellipse.integrate_within_error(-3, 3, -2, 2, rng, 0.01))
 
 @nb.jit
 def ellipse_indicator_specified2(x: float, y: float):
-    """Indicate if coordinate is in ellipse of semi-major axis 5 and semi-minor axis 3."""
+    """Indicate if coordinate is in ellipse of semi-major axis 5 and semi-minor axis 3."""  # ruff: ignore[line-too-long]
     return ellipse_indicator(x, y, 5, 3)
 
 specified_ellipse_2 = MCIntegrator2D(ellipse_indicator_specified2)  # ruff: ignore[blank-lines-after-function-or-class]

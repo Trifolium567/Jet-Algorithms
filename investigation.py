@@ -240,7 +240,7 @@ plt.legend()
 plt.show()
 
 # rapidity
-# Freedman-Draconis rule for bin width
+# Freedman-Diaconis rule for bin width
 ca_y_width = 2 * np.diff(np.percentile(cambridge_aachen_jets.rapidity_array,
                                        [25, 75]))[0] \
                 / len(cambridge_aachen_jets.rapidity_array) ** (1 / 3)
@@ -305,7 +305,7 @@ plt.legend()
 plt.show()
 
 # azimuthal angle
-# Freedman-Draconis Rule for bin number
+# Freedman-Diaconis Rule for bin number
 ca_phi_width = 2 * np.diff(np.percentile(cambridge_aachen_jets.azimuthal_angle_array,
                                          [25, 75]))[0] \
                 / len(cambridge_aachen_jets.azimuthal_angle_array) ** (1 / 3)

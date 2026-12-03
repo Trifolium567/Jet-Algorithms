@@ -138,6 +138,7 @@ class FourVector:
     ("p_T_array", nb.float64[:]),
     ("azimuthal_angle_array", nb.float64[:]),
     ("rapidity_array", nb.float64[:]),
+    ("E_array", nb.float64[:])
 ])
 class FourVectorArray:
     """Object to store and effectively operate on four-vectors."""
@@ -146,6 +147,7 @@ class FourVectorArray:
     p_T_array: np.ndarray[tuple[int], np.dtype[np.float64]]
     azimuthal_angle_array: np.ndarray[tuple[int], np.dtype[np.float64]]
     rapidity_array: np.ndarray[tuple[int], np.dtype[np.float64]]
+    E_array: np.ndarray[tuple[int], np.dtype[np.float64]]
 
     def __init__(self,
                  E_array: np.typing.ArrayLike,
@@ -207,6 +209,8 @@ class FourVectorArray:
                                                             self.cartesian_vectors[2])
         self.rapidity_array = find_rapidity(self.cartesian_vectors[0],
                                             self.cartesian_vectors[3])
+        # create an alias to the energy to make indexing into it easier
+        self.E_array = self.cartesian_vectors[0]
 
     def __getitem__(self, subscript) -> "FourVectorArray":
         """Define indexing FourVectorArray objects.
@@ -227,6 +231,9 @@ class FourVectorArray:
         
         Value should be of the signature:
         `[E_array, p_x_array, p_y_array, p_z_array]` or `[E, p_x, p_y, p_z]`
+        It can also be used as shown below:
+        FourVectorArray[subscript] = FourVector
+        FourVectorArray[subscript] = FourVectorArray
         """
         if isinstance(value, FourVector):
             self.cartesian_vectors.T[key] = value.cartesian_vector
@@ -287,15 +294,46 @@ class FourVectorArray:
         vector = self.cartesian_vectors.T[index]
         return FourVector(vector[0], vector[1], vector[2], vector[3])
 
-    def pop(self, index: int) -> FourVector:
-        """Return the four-vector at `index` as a `FourVector` object and remove it."""
-        value = self.get_one_fourvector(index)
+    def remove(self, index: int) -> None:
+        """Remove the four-vector at `index`."""
         index_mask = np.arange(len(self.azimuthal_angle_array)) != index
         self.cartesian_vectors = self.cartesian_vectors.T[index_mask].T
         self.azimuthal_angle_array = self.azimuthal_angle_array[index_mask]
         self.rapidity_array = self.rapidity_array[index_mask]
         self.p_T_array = self.p_T_array[index_mask]
+
+    def pop(self, index: int) -> FourVector:
+        """Return the four-vector at `index` as a `FourVector` object and remove it."""
+        value = self.get_one_fourvector(index)
+        self.remove(index)
         return value
+
+    def append(self, value: "FourVector | FourVectorArray") -> None:
+        """Append `value`, a `FourVector` or `FourVectorArray`, to `self`."""
+        if isinstance(value, FourVectorArray):
+            self.cartesian_vectors = np.append(self.cartesian_vectors,
+                                               value.cartesian_vectors,
+                                               axis=1)
+            self.p_T_array = np.append(self.p_T_array, value.p_T_array)
+            self.rapidity_array = np.append(self.rapidity_array, value.rapidity_array)
+            self.azimuthal_angle_array = np.append(self.azimuthal_angle_array,
+                                                   value.azimuthal_angle_array)
+        elif isinstance(value, FourVector):
+            append_array = np.array([[value.cartesian_vector[0]],
+                                     [value.cartesian_vector[1]],
+                                     [value.cartesian_vector[2]],
+                                     [value.cartesian_vector[3]]])
+            self.cartesian_vectors = np.append(self.cartesian_vectors, append_array,
+                                     axis=1)
+            self.p_T_array = np.append(self.p_T_array, value.p_T)
+            self.rapidity_array = np.append(self.rapidity_array, value.rapidity)
+            self.azimuthal_angle_array = np.append(self.azimuthal_angle_array,
+                                                   value.azimuthal_angle)
+        else:
+            raise TypeError(
+                "The .append method for a FourVectorArray is only supported with "
+                "FourVectors and FourVectorArrays."
+            )
 
     def combine(self, index1: int, index2: int) -> None:
         """Combine two vectors at indices `index1` and `index2`."""
@@ -307,11 +345,7 @@ class FourVectorArray:
         self.rapidity_array[index1] = find_rapidity(result[0], result[3])
         self.p_T_array[index1] = find_transverse_momentum(result[1], result[2])
         # delete the four-vector at index2
-        index_mask = np.arange(len(self.azimuthal_angle_array)) != index2
-        self.cartesian_vectors = self.cartesian_vectors.T[index_mask].T
-        self.azimuthal_angle_array = self.azimuthal_angle_array[index_mask]
-        self.rapidity_array = self.rapidity_array[index_mask]
-        self.p_T_array = self.p_T_array[index_mask]
+        self.remove(index2)
 
     def _resultofboost(
             self, beta_x: float, beta_y: float, beta_z: float
@@ -421,3 +455,11 @@ def from_FourVector_list(fv_list: list[FourVector]) -> "FourVectorArray":
         p_z.append(fv.cartesian_vector[3])
 
     return FourVectorArray(E, p_x, p_y, p_z)
+
+
+@nb.jit
+def empty_fvarray():
+    """Return an empty `FourVectorArray` object."""
+    result = FourVectorArray([0,], [0,], [0,], [0,])
+    result.remove(0)
+    return result

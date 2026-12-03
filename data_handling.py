@@ -4,9 +4,14 @@ import four_vectors as fv
 from numba.typed import List as nblist
 
 listofints_type = nb.extending.as_numba_type(list[int])  # ty: ignore[possibly-missing-submodule]
+fvarray_type = nb.extending.as_numba_type(fv.FourVectorArray)  # ty: ignore[possibly-missing-submodule]
 
 
-@nb.experimental.jitclass
+@nb.experimental.jitclass([
+    ("status_array", nb.int16[:]),
+    ("PID_array", nb.int64[:]),
+    ("four_vectors", fvarray_type)
+])
 class Event:
     """An object representing all the particles of a single event.
 
@@ -21,8 +26,8 @@ class Event:
         If the input arrays are not all the same shape and not all one dimension
     """
 
-    status_array: nb.int16[:]  # pyright: ignore[reportInvalidTypeForm] # ty: ignore[invalid-type-form]
-    PID_array: nb.int64[:]  # pyright: ignore[reportInvalidTypeForm] # ty: ignore[invalid-type-form]
+    status_array: np.ndarray[tuple[int], np.dtype[np.int16]]
+    PID_array: np.ndarray[tuple[int], np.dtype[np.int64]]
     four_vectors: fv.FourVectorArray
 
     def __init__(
@@ -98,11 +103,6 @@ class Event:
         index_array = np.asarray(subscript)
         return self.four_vectors[index_array]
 
-    # def get_one_particle(self, index):
-    #     """"""
-    #     return self.status_array[index], self.PID_array[index], \
-    #         self.four_vectors.get_one_fourvector(index)
-    
     def make_cuts(self, new_obj: bool = False,
                   min_E: float = 0,
                   max_E: float = np.inf, 
@@ -145,19 +145,18 @@ class Event:
         `None`:
             if new_obj is set to `False`
         
-        EventData:
+        Event:
             if new_obj is set to `True`
         """
         # make checks to make sure the important ones are finite
-        # cartesian_vectors[0] is energy.
-        check_array = np.isfinite(self.four_vectors.cartesian_vectors[0]) &\
+        check_array = np.isfinite(self.four_vectors.E_array) &\
                       np.isfinite(self.four_vectors.p_T_array) & \
                       np.isfinite(self.four_vectors.rapidity_array) & \
                       np.isfinite(self.four_vectors.azimuthal_angle_array)
 
         # specified checks
-        check_array &= self.four_vectors.cartesian_vectors[0] > min_E
-        check_array &= self.four_vectors.cartesian_vectors[0] < max_E
+        check_array &= self.four_vectors.E_array > min_E
+        check_array &= self.four_vectors.E_array < max_E
         check_array &= self.four_vectors.p_T_array > min_p_T
         check_array &= self.four_vectors.p_T_array < max_p_T
         check_array &= self.four_vectors.rapidity_array > min_rapidity
@@ -183,7 +182,7 @@ class Event:
         self.PID_array = checked_PID_array
         self.four_vectors = checked_four_vectors
 
-    def copy(self):
+    def copy(self) -> "Event":
         """Return a copy of the Event instance."""
         return Event(
             self.status_array.copy(), self.PID_array.copy(),
@@ -196,28 +195,31 @@ class Event:
     def kt_algorithm(
             self, k: int, R: float, status: int
         ) -> tuple[list[list[int]], fv.FourVectorArray]:
-        """Perform the k-t algorithm with on particles of status `status`.
+        """Perform the k-t algorithm on particles of status `status`.
 
         Parameters
         ----------
         k : int
             The number which determines which algorithm to perform
+            k = -1: anti-kt algorithm,
+            k = 0: Cambridge-Aachen algorithm,
+            k = 1: kt algorithm.
         R : float
-            The R-parameter used in the algorithm
+            The R-parameter used in the algorithm.
         status : int
-            The particles upon which the algorithm is to be performed
+            The status of the particles upon which the algorithm is performed
 
         Returns
         -------
-        tuple[list[list[int]], fv.FourVectorArray]
+        tuple[list[list[int]], four_vectors.FourVectorArray]
             - a list of the clusters represented as indexes into the `status_array`,
                 `PID_array` and `four_vectors` attributes of the `Event` instance that
                 this method was called from.
             - a `FourVectorArray` object containing the four-vectors of the clusters. 
         """
-        detectable_indexes = np.nonzero(self.status_array == status)[0]
+        desired_indices = np.nonzero(self.status_array == status)[0]
         index_reference = nblist.empty_list(listofints_type)
-        for i in detectable_indexes:
+        for i in desired_indices:
             index_reference.append(nblist([i]))
 
         four_vectors_reference = self.four_vectors[self.status_array == status]
@@ -231,11 +233,11 @@ class Event:
         while len(index_reference) != 0:
             _parallelised_one_kt_pass(k, R, index_reference, four_vectors_reference,
                                       clustered_indices, clustered_four_vectors)
-        clustered_four_vectors.pop(0)  # remove the first vector
+        clustered_four_vectors.remove(0)  # remove the first vector
         return clustered_indices, clustered_four_vectors
 
 
-@nb.jit(parallel=True)  # decorator parallelises code
+@nb.jit(parallel=True)
 def _parallelised_one_kt_pass(k, R, index_reference, four_vectors_reference,
                               clustered_indices, clustered_four_vectors):
     """One pass of the k-t algorithm, done outside the class to make use of numba
@@ -286,7 +288,8 @@ def _parallelised_one_kt_pass(k, R, index_reference, four_vectors_reference,
         #                            remove particle from clustering
         j = j_values[min_index]
         clustered_indices.append(index_reference.pop(j))
-        clustered_four_vectors = clustered_four_vectors + four_vectors_reference.pop(j)
+        clustered_four_vectors.append(four_vectors_reference.pop(j))
+
         # the above appends the four-vector at index in the four-vector reference to
         # the jets FourVectorArray
     else:  # otherwise, it must be between two particles
@@ -301,7 +304,7 @@ def _parallelised_one_kt_pass(k, R, index_reference, four_vectors_reference,
 # event_type = nb.extending.as_numba_type(EventData)
 # @nb.jit
 def events_from_file(filename: str) -> list[Event]:
-    """Return a list of Event objects created from inforation read from `filename`.
+    """Return a list of Event objects created from information read from `filename`.
 
     Parameters
     ----------

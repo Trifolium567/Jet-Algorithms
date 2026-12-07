@@ -138,7 +138,6 @@ class FourVector:
     ("p_T_array", nb.float64[:]),
     ("azimuthal_angle_array", nb.float64[:]),
     ("rapidity_array", nb.float64[:]),
-    ("E_array", nb.float64[:])
 ])
 class FourVectorArray:
     """Object to store and effectively operate on four-vectors."""
@@ -147,7 +146,6 @@ class FourVectorArray:
     p_T_array: np.ndarray[tuple[int], np.dtype[np.float64]]
     azimuthal_angle_array: np.ndarray[tuple[int], np.dtype[np.float64]]
     rapidity_array: np.ndarray[tuple[int], np.dtype[np.float64]]
-    E_array: np.ndarray[tuple[int], np.dtype[np.float64]]
 
     def __init__(self,
                  E_array: np.typing.ArrayLike,
@@ -209,8 +207,11 @@ class FourVectorArray:
                                                             self.cartesian_vectors[2])
         self.rapidity_array = find_rapidity(self.cartesian_vectors[0],
                                             self.cartesian_vectors[3])
-        # create an alias to the energy to make indexing into it easier
-        self.E_array = self.cartesian_vectors[0]
+
+    @property
+    def E_array(self):
+        """Alias for self.cartesian_vectors[0] for convenience."""
+        return self.cartesian_vectors[0]
 
     def __getitem__(self, subscript) -> "FourVectorArray":
         """Define indexing FourVectorArray objects.
@@ -286,6 +287,10 @@ class FourVectorArray:
                 "The operation '+' on this object is only supported with FourVectors "
                 "and FourVectorArrays."
             )
+
+    def __len__(self):
+        """Return the number of four-vectors in the FourVectorArray."""
+        return len(self.cartesian_vectors[0])
 
     # do not make a __delitem__, numba does not support it.
     
@@ -431,7 +436,7 @@ def find_rapidity(E, p_z):
 
 @nb.jit
 def find_azimuthal_angle(p_x, p_y):
-    """Return the azimuthal angle between 0 and 2 pi given by `p_x` and `p_y`."""
+    """Return the azimuthal angle between +pi and -pi given by `p_x` and `p_y`."""
     return np.atan2(p_y, p_x)
 
 

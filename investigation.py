@@ -56,7 +56,7 @@ ax2d.scatter(y, phi, color="grey", label="unclustered")
 # now plot the combined clusters.
 
 # cut jets with p_T <= 20 GeV
-clustered_four_vectors = clustered_four_vectors[clustered_four_vectors.p_T_array > 20]
+# clustered_four_vectors = clustered_four_vectors[clustered_four_vectors.p_T_array > 20]
 
 jets_p_T = clustered_four_vectors.p_T_array
 jets_rapidity = clustered_four_vectors.rapidity_array
@@ -373,4 +373,229 @@ plt.ylabel("Count")
 plt.ylim(bottom=0)
 plt.legend()
 plt.show()
+# %%
+# ------------------------------- CHECK AGAINST PARTONS -------------------------------
+
+sample = event_list[219].make_cuts(True)
+
+R_value = 0.4
+# get final state particle jets
+_, final_four_vectors = sample.kt_algorithm(-1, R_value, 2)  # ty: ignore[missing-union-attribute]
+
+# get partons
+# partons_four_vectors = sample.get_four_vectors(sample.status_array == -1)  # ty: ignore[missing-union-attribute]
+# print("raw partons")
+
+# get parton jets
+_, partons_four_vectors = sample.kt_algorithm(-1, R_value, -1)  # ty: ignore[missing-union-attribute]
+# print("parton jets")
+
+# cut
+cutoff = 15
+final_four_vectors = final_four_vectors[final_four_vectors.p_T_array >= cutoff]
+partons_four_vectors = partons_four_vectors[partons_four_vectors.p_T_array >= cutoff]
+
+# plot
+fig = plt.figure()
+ax3d = fig.add_subplot(projection="3d")
+fig2, ax2d = plt.subplots()
+
+ax2d.scatter(final_four_vectors.rapidity_array,
+             final_four_vectors.azimuthal_angle_array,
+             marker="x", label="jets")
+ax2d.scatter(partons_four_vectors.rapidity_array,
+             partons_four_vectors.azimuthal_angle_array,
+             marker="+", label="partons")
+
+width = depth = 0.1
+try:
+    bottom = np.zeros_like(final_four_vectors.rapidity_array)
+    ax3d.bar3d(final_four_vectors.rapidity_array,
+            final_four_vectors.azimuthal_angle_array, 0,
+            width, depth, final_four_vectors.p_T_array,
+            label="jet")
+except Exception:
+    pass
+try:
+    bottom = np.zeros_like(partons_four_vectors.rapidity_array)
+    ax3d.bar3d(partons_four_vectors.rapidity_array,
+            partons_four_vectors.azimuthal_angle_array, 0,
+            width, depth, partons_four_vectors.p_T_array,
+            label="partons")
+except Exception:
+    pass
+
+ax3d.set_title("Final State vs Parton Jets")
+ax3d.set_zlabel("p_T")
+ax3d.set_ylabel("$\phi$")
+ax3d.set_xlabel("rapidity")
+ax3d.legend()
+
+ax2d.set_title("Final State vs Parton Jets")
+ax2d.set_xlabel("rapidity")
+ax2d.set_ylabel("$\phi$")
+ax2d.legend()
+
+# group particles
+fig_groups, ax_groups = plt.subplots()
+groupings, calculations = data_handling.group_jets_partons(final_four_vectors,
+                                                           partons_four_vectors)
+print(groupings)
+
+for i, j in groupings:
+    y = (final_four_vectors.rapidity_array[i], partons_four_vectors.rapidity_array[j])
+    phi = (final_four_vectors.azimuthal_angle_array[i],
+           partons_four_vectors.azimuthal_angle_array[j])
+    ax_groups.scatter(y, phi, marker="x")
+
+ax_groups.set_title("Final State Jet - Parton Jet matching")
+ax_groups.set_xlabel("Rapidity")
+ax_groups.set_ylabel("$\phi$")
+
+plt.show()
+# %%
+# now for all the events
+
+
+def get_calculations(
+        filename: str,
+        R_value: float
+    ) -> np.ndarray[tuple[int, int], np.dtype[np.float64]]:
+    """Get calculations of alignment of jets from files.
+
+    Get data from `filename`, use the anti-kt jet clustering algorithm on the final
+    state particles and the initial partons and compare the alignment of these jets.
+    The calculations from this comparison are returned.
+
+    Parameters
+    ----------
+    filename : str
+        The file to get the data from
+    R_value : float
+        The R-value to use in the jet algorithm
+
+    Returns
+    -------
+    np.ndarray[tuple[int, int], np.dtype[np.float64]]
+        A 3 by n array of signature: `[Delta_R, Delta_phi, Delta_y]` where
+        `Delta_R`, `Delta_phi`, `Delta_y` are arrays.
+    """
+    event_list = data_handling.events_from_file(filename)
+    calculations_array = []
+    for event in event_list:
+        event.make_cuts()
+        _, final_four_vectors = event.kt_algorithm(-1, R_value, 2)
+        _, partons_four_vectors = event.kt_algorithm(-1, R_value, -1)
+        cutoff = 20
+        final_four_vectors = final_four_vectors[final_four_vectors.p_T_array >= cutoff]
+        partons_four_vectors = \
+            partons_four_vectors[partons_four_vectors.p_T_array >= cutoff]
+        _, calculations = data_handling.group_jets_partons(final_four_vectors,
+                                                        partons_four_vectors)
+        calculations_array += calculations
+
+    calculations_array = np.array(calculations_array)
+    return calculations_array.T
+
+
+jets_calculations = get_calculations("data/jets.dat", 0.4)
+D_R, D_phi, D_y = jets_calculations
+np.save("results/jets_calculations", jets_calculations)
+print("jets.dat done")
+bbbar_calculations = get_calculations("data/bbbar.dat", 0.4)
+D_R_bbbar, D_phi_bbbar, D_y_bbbar = bbbar_calculations
+np.save("results/bbbar_calculations", bbbar_calculations)
+print("bbbar.dat done")
+ccbar_calculations = get_calculations("data/ccbar.dat", 0.4)
+D_R_ccbar, D_phi_ccbar, D_y_ccbar = ccbar_calculations
+np.save("results/ccbar_calculations", ccbar_calculations)
+print("ccbar.dat done")
+qqbar_calculations = get_calculations("data/qqbar.dat", 0.4)
+D_R_qqbar, D_phi_qqbar, D_y_qqbar = qqbar_calculations
+np.save("results/qqbar_calculations", qqbar_calculations)
+print("qqbar.dat done")
+gg_calculations = get_calculations("data/gg.dat", 0.4)
+D_R_gg, D_phi_gg, D_y_gg = gg_calculations
+np.save("results/gg_calculations", gg_calculations)
+print("gg.dat done")
+
+# %%
+plt.hist(D_R[D_R < 1], 50)
+plt.title(r"$\Delta R$ for jets.dat")
+plt.xlabel(r"$\Delta R$")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_phi[D_phi < 1], 50)
+plt.title(r"$\Delta \phi$ for jets.dat")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_y[np.abs(D_y) < 0.5], 50)
+plt.title(r"$\Delta y$ for jets.dat")
+plt.ylabel("count")
+plt.show()
+
+plt.hist(D_R_bbbar[D_R_bbbar < 1], 50)
+plt.title(r"$\Delta R$ for bbbar.dat")
+plt.xlabel(r"$\Delta R$")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_phi_bbbar[D_phi_bbbar < 1], 50)
+plt.title(r"$\Delta \phi$ for bbbar.dat")
+plt.xlabel(r"$\Delta \phi$")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_y_bbbar[np.abs(D_y_bbbar) < 0.5], 50)
+plt.title(r"$\Delta y$ for bbbar.dat")
+plt.xlabel(r"$\Delta y$")
+plt.ylabel("count")
+plt.show()
+
+plt.hist(D_R_ccbar[D_R_ccbar < 1], 50)
+plt.title(r"$\Delta R$ for ccbar.dat")
+plt.xlabel(r"$\Delta R$")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_phi_ccbar[D_phi_ccbar < 1], 50)
+plt.title(r"$\Delta \phi$ for ccbar.dat")
+plt.xlabel(r"$\Delta \phi$")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_y_ccbar[np.abs(D_y_ccbar) < 0.5], 50)
+plt.title(r"$\Delta y$ for ccbar.dat")
+plt.xlabel(r"$\Delta y$")
+plt.ylabel("count")
+plt.show()
+
+plt.hist(D_R_qqbar[D_R_qqbar < 1], 50)
+plt.title(r"$\Delta R$ for qqbar.dat")
+plt.xlabel(r"$\Delta R$")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_phi_qqbar[D_phi_qqbar < 1], 50)
+plt.title(r"$\Delta \phi$ for qqbar.dat")
+plt.xlabel(r"$\Delta \phi$")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_y_qqbar[np.abs(D_y_qqbar) < 0.5], 50)
+plt.title(r"$\Delta y$ for qqbar.dat")
+plt.xlabel(r"$\Delta y$")
+plt.ylabel("count")
+plt.show()
+
+plt.hist(D_R_gg[D_R_gg < 1], 50)
+plt.title(r"$\Delta R$ for gg.dat")
+plt.xlabel(r"$\Delta R$")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_phi_gg[D_phi_gg < 1], 50)
+plt.title(r"$\Delta \phi$ for gg.dat")
+plt.xlabel(r"$\Delta \phi$")
+plt.ylabel("count")
+plt.show()
+plt.hist(D_y_gg[np.abs(D_y_gg) < 0.5], 50)
+plt.title(r"$\Delta y$ for gg.dat")
+plt.xlabel(r"$\Delta y$")
+plt.ylabel("count")
+plt.show()
+
 # %%

@@ -5,6 +5,8 @@ from numba.typed import List as nblist
 
 listofints_type = nb.extending.as_numba_type(list[int])  # ty: ignore[possibly-missing-submodule]
 fvarray_type = nb.extending.as_numba_type(fv.FourVectorArray)  # ty: ignore[possibly-missing-submodule]
+tupleof2ints_type = nb.extending.as_numba_type(tuple[int, int])  # ty: ignore[possibly-missing-submodule]
+tupleof3floats_type = nb.extending.as_numba_type(tuple[float, float, float])  # ty: ignore[possibly-missing-submodule]
 
 
 @nb.experimental.jitclass([
@@ -115,12 +117,12 @@ class Event:
         ) -> "None | Event":
         """Make cuts to the data.
 
-        If new_obj is True, return a new EventData object with the cuts made.
+        If new_obj is True, return a new Event object with the cuts made.
 
         Parameters
         ----------
         new_obj : bool, optional
-            If new_obj is True, return a new EventData object with the cuts made.
+            If new_obj is True, return a new Event object with the cuts made.
             Otherwise, perform the cuts in-place.
             By default `False`.
         min_E : float, optional
@@ -238,8 +240,13 @@ class Event:
 
 
 @nb.jit(parallel=True)
-def _parallelised_one_kt_pass(k, R, index_reference, four_vectors_reference,
-                              clustered_indices, clustered_four_vectors):
+def _parallelised_one_kt_pass(
+        k: int, R: float,
+        index_reference: list[list[int]],
+        four_vectors_reference: fv.FourVectorArray,
+        clustered_indices: list[list[int]],
+        clustered_four_vectors: fv.FourVectorArray
+    ) -> None:
     """One pass of the k-t algorithm, done outside the class to make use of numba
     parallelisation.
     """  # ruff: ignore[missing-blank-line-after-summary]
@@ -301,7 +308,85 @@ def _parallelised_one_kt_pass(k, R, index_reference, four_vectors_reference,
         del index_reference[j]
 
 
-# event_type = nb.extending.as_numba_type(EventData)
+@nb.jit
+def group_jets_partons(
+        final_state_jets: fv.FourVectorArray,
+        parton_jets: fv.FourVectorArray
+    ) -> tuple[list[tuple[int, int]], list[tuple[float, float, float]]]:
+    """Group the jets and partons by minimum separation in rapidity-phi space.
+
+    Parameters
+    ----------
+    final_state_jets : four_vectors.FourVectorArray
+        The four-vectors of the jets made from the final state particles
+    parton_jets : four_vectors.FourVectorArray
+        The four-vectors of the jets made from the partons
+
+    Returns
+    -------
+    list[tuple[int, int]], list[tuple[float, float, float]]
+        A list of the matched parton jets and final state particle jets, in the form of
+        a tuple of the indices of the four-vectors in `final_state_jets` and
+        `parton_jets`.
+
+        The calculations for the matched parton jets and final state particle jets in
+        the form of a list of tuples of signature:
+        `(Delta_R, Delta_phi, Delta_y)` where y is the rapidity.
+    """
+    n_final = len(final_state_jets)
+    n_parton = len(parton_jets)
+    n_combinations = n_final * n_parton
+    Delta_R = np.empty(n_combinations, dtype=np.double)
+    index_final = np.empty(n_combinations, dtype=np.int_)
+    index_parton = np.empty(n_combinations, dtype=np.int_)
+    Delta_phi_array = np.empty(n_combinations, dtype=np.double)
+    Delta_y_array = np.empty(n_combinations, dtype=np.double)
+
+    for i, j in np.ndindex(n_final, n_parton):
+        delta_phi = abs(final_state_jets.azimuthal_angle_array[i]
+                        - parton_jets.azimuthal_angle_array[j])
+        delta_phi = min(delta_phi, 2 * np.pi - delta_phi)
+
+        delta_y = final_state_jets.rapidity_array[i] \
+                  - parton_jets.rapidity_array[j]
+
+        Delta_R_ij_sq = delta_y ** 2 + delta_phi ** 2
+
+        _ = i * n_parton + j
+        Delta_R[_] = Delta_R_ij_sq
+        index_final[_] = i
+        index_parton[_] = j
+        Delta_phi_array[_] = delta_phi
+        Delta_y_array[_] = delta_y
+    
+    groupings = nblist.empty_list(tupleof2ints_type)
+    calculations = nblist.empty_list(tupleof3floats_type)
+
+    max_groupings = min(n_parton, n_final)
+    Delta_R = np.sqrt(Delta_R)
+    
+    while len(groupings) < max_groupings: 
+        min_index = np.argmin(Delta_R)
+        min_index_final = index_final[min_index]
+        min_index_parton = index_parton[min_index]
+        groupings.append((min_index_final, min_index_parton))
+        calculations.append((Delta_R[min_index], Delta_phi_array[min_index],
+                             Delta_y_array[min_index]))
+
+        # remove all instances of both the grouped parton and final state particle
+        # to enforce one-to-one matching
+        check_array = (index_final != min_index_final) \
+                        & (index_parton != min_index_parton)
+        index_parton = index_parton[check_array]
+        index_final = index_final[check_array]
+        Delta_R = Delta_R[check_array]
+        Delta_phi_array = Delta_phi_array[check_array]
+        Delta_y_array = Delta_y_array[check_array]
+
+    return groupings, calculations
+
+
+# event_type = nb.extending.as_numba_type(Event)
 # @nb.jit
 def events_from_file(filename: str) -> list[Event]:
     """Return a list of Event objects created from information read from `filename`.

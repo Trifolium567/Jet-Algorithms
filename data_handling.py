@@ -327,7 +327,7 @@ def group_jets_partons(
     list[tuple[int, int]], list[tuple[float, float, float]]
         A list of the matched parton jets and final state particle jets, in the form of
         a tuple of the indices of the four-vectors in `final_state_jets` and
-        `parton_jets`.
+        `parton_jets` in the form `(index of final_state_jets, index of parton_jets)`
 
         The calculations for the matched parton jets and final state particle jets in
         the form of a list of tuples of signature:

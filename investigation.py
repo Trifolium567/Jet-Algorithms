@@ -382,10 +382,6 @@ R_value = 0.4
 # get final state particle jets
 _, final_four_vectors = sample.kt_algorithm(-1, R_value, 2)  # ty: ignore[missing-union-attribute]
 
-# get partons
-# partons_four_vectors = sample.get_four_vectors(sample.status_array == -1)  # ty: ignore[missing-union-attribute]
-# print("raw partons")
-
 # get parton jets
 _, partons_four_vectors = sample.kt_algorithm(-1, R_value, -1)  # ty: ignore[missing-union-attribute]
 # print("parton jets")
@@ -460,7 +456,10 @@ plt.show()
 def get_calculations(
         filename: str,
         R_value: float
-    ) -> np.ndarray[tuple[int, int], np.dtype[np.float64]]:
+    ) -> tuple[
+        np.ndarray[tuple[int, int], np.dtype[np.float64]],
+        np.ndarray[tuple[int], np.dtype[np.int_]]
+    ]:
     """Get calculations of alignment of jets from files.
 
     Get data from `filename`, use the anti-kt jet clustering algorithm on the final
@@ -476,12 +475,21 @@ def get_calculations(
 
     Returns
     -------
-    np.ndarray[tuple[int, int], np.dtype[np.float64]]
+    np.ndarray[tuple[int, int], np.dtype[np.float64]],
+    np.ndarray[tuple[int], np.dtype[np.int_]]
+
+    np.ndarray[tuple[int, int], np.dtype[np.float64]]:
         A 3 by n array of signature: `[Delta_R, Delta_phi, Delta_y]` where
         `Delta_R`, `Delta_phi`, `Delta_y` are arrays.
+
+    np.ndarray[tuple[int], np.dtype[np.int_]]:
+        The number of jets in each event detected in the file (that pair to a parton)
     """
+    #TODO: CHANGE THIS FUNCTION AND ITS USAGE BELOW TO DISTINGUISH BETWEEN PARTON JETS AND
+    #OTHER FINAL STATE PARTICLE JETS
     event_list = data_handling.events_from_file(filename)
     calculations_array = []
+    N_array = []
     for event in event_list:
         event.make_cuts()
         _, final_four_vectors = event.kt_algorithm(-1, R_value, 2)
@@ -492,31 +500,38 @@ def get_calculations(
             partons_four_vectors[partons_four_vectors.p_T_array >= cutoff]
         _, calculations = data_handling.group_jets_partons(final_four_vectors,
                                                         partons_four_vectors)
+        N_array.append(len(calculations))
         calculations_array += calculations
 
     calculations_array = np.array(calculations_array)
-    return calculations_array.T
+    N_array = np.array(N_array)
+    return calculations_array.T, N_array
 
 
-jets_calculations = get_calculations("data/jets.dat", 0.4)
+jets_calculations, N_jets = get_calculations("data/jets.dat", 0.4)
 D_R, D_phi, D_y = jets_calculations
 np.save("results/jets_calculations", jets_calculations)
+np.save("results/jets_N", N_jets)
 print("jets.dat done")
-bbbar_calculations = get_calculations("data/bbbar.dat", 0.4)
+bbbar_calculations, N_bbbar = get_calculations("data/bbbar.dat", 0.4)
 D_R_bbbar, D_phi_bbbar, D_y_bbbar = bbbar_calculations
 np.save("results/bbbar_calculations", bbbar_calculations)
+np.save("results/bbbar_N", N_bbbar)
 print("bbbar.dat done")
-ccbar_calculations = get_calculations("data/ccbar.dat", 0.4)
+ccbar_calculations, N_ccbar = get_calculations("data/ccbar.dat", 0.4)
 D_R_ccbar, D_phi_ccbar, D_y_ccbar = ccbar_calculations
 np.save("results/ccbar_calculations", ccbar_calculations)
+np.save("results/ccbar_N", ccbar_calculations)
 print("ccbar.dat done")
-qqbar_calculations = get_calculations("data/qqbar.dat", 0.4)
+qqbar_calculations, N_qqbar = get_calculations("data/qqbar.dat", 0.4)
 D_R_qqbar, D_phi_qqbar, D_y_qqbar = qqbar_calculations
 np.save("results/qqbar_calculations", qqbar_calculations)
+np.save("results/qqbar_N", N_qqbar)
 print("qqbar.dat done")
-gg_calculations = get_calculations("data/gg.dat", 0.4)
+gg_calculations, N_gg = get_calculations("data/gg.dat", 0.4)
 D_R_gg, D_phi_gg, D_y_gg = gg_calculations
 np.save("results/gg_calculations", gg_calculations)
+np.save("results/gg_N", N_gg)
 print("gg.dat done")
 
 # %%
@@ -596,6 +611,41 @@ plt.hist(D_y_gg[np.abs(D_y_gg) < 0.5], 50)
 plt.title(r"$\Delta y$ for gg.dat")
 plt.xlabel(r"$\Delta y$")
 plt.ylabel("count")
+plt.show()
+
+plt.hist(N_jets, 6)
+plt.title("Distribution of number of Jets with p_T $\\geq$ 20 GeV in an "
+          "event for jets.dat")
+plt.xlabel("Number of Jets in an event")
+plt.ylabel("Count")
+plt.show()
+
+plt.hist(N_bbbar, 7)
+plt.title("Distribution of number of Jets with p_T $\\geq$ 20 GeV in an "
+          "event for bbbar.dat")
+plt.xlabel("Number of Jets in an event")
+plt.ylabel("Count")
+plt.show()
+
+plt.hist(N_ccbar, 6)
+plt.title("Distribution of number of Jets with p_T $\\geq$ 20 GeV in an "
+          "event for ccbar.dat")
+plt.xlabel("Number of Jets in an event")
+plt.ylabel("Count")
+plt.show()
+
+plt.hist(N_qqbar, 6)
+plt.title("Distribution of number of Jets with p_T $\\geq$ 20 GeV in an "
+          "event for qqbar.dat")
+plt.xlabel("Number of Jets in an event")
+plt.ylabel("Count")
+plt.show()
+
+plt.hist(N_gg, 6)
+plt.title("Distribution of number of Jets with p_T $\\geq$ 20 GeV in an "
+          "event for gg.dat")
+plt.xlabel("Number of Jets in an event")
+plt.ylabel("Count")
 plt.show()
 
 # %%
